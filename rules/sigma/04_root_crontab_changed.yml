@@ -1,0 +1,23 @@
+title: Root Crontab Changed
+id: 2c17dcad-a0a4-406b-b43a-86537c170995
+status: test
+description: Detects a change to the scheduled jobs of root. Wazuh rule 100103.
+references:
+    - https://attack.mitre.org/techniques/T1053/003/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.persistence
+    - attack.execution
+    - attack.privilege-escalation
+    - attack.t1053.003
+logsource:
+    product: linux
+    service: cron
+detection:
+    keywords:
+        - '(root) REPLACE (root)'
+    condition: keywords
+falsepositives:
+    - Administrator editing scheduled jobs
+level: medium

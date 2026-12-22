@@ -1,0 +1,34 @@
+title: LSASS Memory Access
+id: 11109d2b-7465-4fe3-9a3a-07a9ae163a9e
+status: test
+description: Detects a process opening LSASS with rights that password dumpers ask for. Wazuh rule 100105.
+references:
+    - https://attack.mitre.org/techniques/T1003/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1003.001
+logsource:
+    category: process_access
+    product: windows
+detection:
+    selection:
+        TargetImage|endswith: '\lsass.exe'
+        GrantedAccess:
+            - '0x1010'
+            - '0x1410'
+            - '0x1438'
+            - '0x143a'
+            - '0x1fffff'
+    filter_main_system:
+        SourceImage|endswith:
+            - '\MsMpEng.exe'
+            - '\csrss.exe'
+            - '\wininit.exe'
+            - '\services.exe'
+            - '\svchost.exe'
+    condition: selection and not filter_main_system
+falsepositives:
+    - Security products and Task Manager
+level: high

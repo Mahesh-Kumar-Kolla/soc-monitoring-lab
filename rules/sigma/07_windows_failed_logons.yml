@@ -1,0 +1,46 @@
+title: Windows Password Guessing - Single Event
+id: fb3a8448-9ffc-4196-a224-85cfd0347a9c
+status: test
+description: Detects one failed Windows logon.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4625
+    condition: selection
+falsepositives:
+    - User who forgot the password
+level: low
+name: windows_failed_logon
+---
+title: Windows Password Guessing
+id: 3664182a-ac44-4fb7-9636-e2fec6e0401a
+status: test
+description: Detects 5 or more failed logons on one computer in 2 minutes. Wazuh rule 100106.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+correlation:
+    type: event_count
+    rules:
+        - windows_failed_logon
+    group-by:
+        - Computer
+    timespan: 2m
+    condition:
+        gte: 5
+falsepositives:
+    - User who forgot the password
+level: high

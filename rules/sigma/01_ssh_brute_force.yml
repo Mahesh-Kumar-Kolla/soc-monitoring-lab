@@ -1,0 +1,46 @@
+title: SSH Brute Force from One Source - Single Event
+id: a99fca43-17b0-49e7-bb93-c47f2ac8b3cb
+status: test
+description: Detects one SSH login attempt with a user that does not exist.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+logsource:
+    product: linux
+    service: sshd
+detection:
+    selection:
+        - 'Invalid user'
+    condition: selection
+falsepositives:
+    - Scripts using an old username
+level: low
+name: ssh_invalid_user
+---
+title: SSH Brute Force from One Source
+id: b23e35b7-0659-4146-91ad-1acb1a2abb96
+status: test
+description: Detects 5 or more such logins from one IP in 60 seconds. Wazuh rule 100100.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+correlation:
+    type: event_count
+    rules:
+        - ssh_invalid_user
+    group-by:
+        - src_ip
+    timespan: 60s
+    condition:
+        gte: 5
+falsepositives:
+    - Scripts using an old username
+level: high

@@ -1,305 +1,119 @@
-# SOC Monitoring & SIEM Analysis Lab — Technical Report
+# SOC Monitoring Lab: Report
 
-**Author:** Mahesh Kumar Kolla  
-**Date:** May 2026  
-**Lab Duration:** ~6 weeks  
-**Event Volume:** ~1,500 events/day  
+**Author:** Mahesh Kumar Kolla
+**Lab running since:** July 2026
+**Rules written and tested:** 22 December 2026
+**All times are in UTC**
 
----
+## 1. Summary
 
-## Table of Contents
+I built this lab to learn how alerts are made, not only how to read them. Wazuh collects logs from three machines: one Linux and two Windows. I wrote 8 detection rules for common attack steps such as password guessing, reading password files and running hidden PowerShell commands.
 
-1. [Executive Summary](#1-executive-summary)
-2. [Lab Environment & Architecture](#2-lab-environment--architecture)
-3. [Data Collection & Telemetry](#3-data-collection--telemetry)
-4. [SIEM Deployment & Configuration](#4-siem-deployment--configuration)
-5. [Detection Engineering](#5-detection-engineering)
-6. [Adversary Simulation & Validation](#6-adversary-simulation--validation)
-7. [Triage Workflows & IOC Pivots](#7-triage-workflows--ioc-pivots)
-8. [Findings & Results](#8-findings--results)
-9. [Lessons Learned](#9-lessons-learned)
+I tested 6 rules with real activity in the lab and all 6 raised an alert. One rule was checked with a sample log line only. One rule (LSASS) is loaded but not tested yet.
 
----
+## 2. Lab setup
 
-## 1. Executive Summary
+| Machine | OS | Where | Role |
+|---|---|---|---|
+| wazuh | Ubuntu 22.04 | Proxmox VM, 2 cores, 4 GB RAM | Wazuh 4.14.6 server |
+| LLNSEC | Ubuntu 18.04 | Proxmox VM, 1 GB RAM | Monitored, vulnerable practice machine (lin.security) |
+| win11 | Windows 11 Home | VirtualBox VM, 4 GB RAM | Monitored, with Sysmon |
+| win10 | Windows 10 Home | VirtualBox VM, 2 GB RAM | Monitored |
 
-This report documents the design, deployment, and operational testing of a multi-SIEM home SOC lab. The objective was to build production-equivalent detection coverage for a subset of MITRE ATT&CK techniques, validate those detections with adversary simulations, and produce analyst-ready triage documentation.
+The Wazuh server has four parts: the manager, which checks logs against rules; Filebeat, which ships the alerts; the indexer, which stores them and is based on OpenSearch; and the dashboard.
 
-**Scope:** Three ATT&CK tactic areas — Credential Access (brute-force, OS credential dumping) and Lateral Movement — across two Linux endpoints generating ~1,500 events/day.
+All machines are on my home network. They are not separated into VLANs, which I list as a limit below.
 
-**Outcome:** Eight correlation rules authored across Sigma and Splunk SPL formats achieved 100% detection coverage against Atomic Red Team simulations for all mapped techniques.
+![Agents connected to Wazuh](images/agents.jpg)
 
----
+## 3. Logs collected
 
-## 2. Lab Environment & Architecture
+- **Linux:** SSH logins, sudo use, new users and groups, package installs, and file changes.
+- **Windows:** Security, System and Application event logs.
+- **Windows 11 only:** Sysmon. It records every process with its full command line, network connections made by PowerShell, and any process that opens LSASS.
 
-### Hardware / Virtualisation
+The Sysmon channel is added through Wazuh's shared agent settings, so I did not have to edit the Windows machines one by one.
 
-| Component | Spec |
-|-----------|------|
-| Hypervisor | KVM / QEMU on Ubuntu 22.04 host |
-| Endpoint-1 (victim) | Ubuntu 22.04, 2 vCPU, 4 GB RAM |
-| Endpoint-2 (attacker) | Kali Linux 2024.1, 2 vCPU, 4 GB RAM |
-| SIEM server | Ubuntu 22.04, 4 vCPU, 16 GB RAM |
-| Network | Isolated NAT segment (192.168.100.0/24) |
+## 4. What July looked like
 
-### Network Diagram
+I first ran the lab in July. In 6 days with data, Wazuh raised 14,476 alerts.
 
-```
-  192.168.100.0/24 (lab-net)
-  ┌──────────────────────────────────────────────┐
-  │                                              │
-  │  [Endpoint-1: victim]   [Endpoint-2: Kali]  │
-  │   192.168.100.10         192.168.100.20      │
-  │        │                        │            │
-  │        └──────────┬─────────────┘            │
-  │                   │                          │
-  │          [Zeek sensor / mirror port]         │
-  │                   │                          │
-  │          [SIEM Server: 192.168.100.5]        │
-  │           Splunk | Wazuh | Elastic           │
-  └──────────────────────────────────────────────┘
-```
+| Date | Alerts |
+|---|---|
+| 11 July | 234 |
+| 12 July | 2,715 |
+| 13 July | 11,456 |
+| 14 July | 6 |
+| 15 July | 43 |
+| 17 July | 22 |
 
----
+| Machine | Alerts |
+|---|---|
+| LLNSEC | 11,514 |
+| win11 | 2,730 |
+| wazuh | 140 |
+| win10 | 92 |
 
-## 3. Data Collection & Telemetry
+The number looks big, but about 12,000 of these came from the vulnerability scanner, which reports known CVEs in installed software. LLNSEC is an old Ubuntu 18.04 machine, so it has the most. These are patching work, not attacks. The main thing I took from this is to split alerts by type before looking at the total.
 
-### 3.1 Zeek Network Sensor
+## 5. Rules
 
-Zeek was deployed on the SIEM server monitoring the lab-net interface in passive mode. Relevant log streams:
+| ID | Level | Detects | How it works |
+|---|---|---|---|
+| 100100 | 10 | SSH brute force | 5 logins with unknown users from one IP in 60 seconds |
+| 100101 | 12 | Shadow file read | sudo log where the command contains `/etc/shadow` |
+| 100102 | 10 | New sudo user | `usermod` or `gpasswd` adds a user to the sudo group |
+| 100103 | 9 | Root crontab change | cron log shows root's crontab was replaced |
+| 100104 | 12 | Encoded PowerShell | Sysmon process event with `-EncodedCommand` or a short form of it |
+| 100105 | 13 | LSASS access | Sysmon event 10 on `lsass.exe` with rights that password dumpers ask for |
+| 100106 | 10 | Windows password guessing | 5 failed logons (event 4625) in 2 minutes |
+| 100107 | 10 | PowerShell download | command line has `Invoke-WebRequest`, `DownloadString` or similar |
 
-| Zeek Log | Contents |
-|----------|----------|
-| `conn.log` | All TCP/UDP connections, duration, bytes |
-| `ssh.log` | SSH session metadata, auth outcomes |
-| `dns.log` | DNS queries and responses |
-| `http.log` | HTTP method, URI, user-agent, status |
-| `notice.log` | Zeek-generated alerts (SSH brute-force policy) |
+The Sigma versions were checked with `sigma check`: 0 errors.
 
-Zeek logs were shipped to Elasticsearch and Splunk via Filebeat with the `zeek` module.
+## 6. Tests and results
 
-### 3.2 Host-Based Telemetry (auditd)
+I used small, harmless actions instead of real attack tools.
 
-`auditd` was configured on Endpoint-1 with rules targeting:
+| Rule | What I did | Alert time | Result |
+|---|---|---|---|
+| 100100 | 6 SSH logins with a fake user to LLNSEC, started 09:33:17 | 09:33:18 | Alert |
+| 100101 | `sudo cat /etc/shadow > /dev/null` | 09:32:46 | Alert |
+| 100102 | Added a temporary user to sudo, then deleted it | 09:32:50 | Alert |
+| 100103 | Sample cron line in `wazuh-logtest` | n/a | Matched, not a live test |
+| 100104 | PowerShell with an encoded "hello" text | 10:00:05 | Alert |
+| 100105 | None | n/a | Not tested |
+| 100106 | 6 direct logons with fake users | 10:01:38 | Alert |
+| 100107 | PowerShell downloaded a small text file from my laptop | 09:44:16 | Alert |
 
-- **Process execution:** `execve` syscall — captures every process spawn with full argument list
-- **File access:** `openat`/`read` on `/etc/shadow`, `/etc/passwd`, `/proc/*/mem`
-- **Privilege escalation:** `setuid`, `setgid`, `capset` syscalls
+![Alerts from the rules](images/rule_alerts.png)
 
-Sample auditd rule for `/etc/shadow`:
-```
--a always,exit -F arch=b64 -S openat -F path=/etc/shadow -F perm=r -k shadow_read
-```
+Rule 100106 fired on the fourth login of that run, because one failed logon from an earlier test was still inside the 2 minute window.
 
-### 3.3 Authentication Logs
+Before adding my own SSH rule I ran 8 fake logins to see what Wazuh does by itself. Its built-in rule 5712 raised a brute force alert at the eighth login. My rule needs 5, so it alerts earlier.
 
-`/var/log/auth.log` and `/var/log/secure` forwarded via Wazuh agent, providing:
+## 7. Problems I had
 
-- SSH login attempts (success/failure) with source IP
-- `sudo` invocations
-- PAM authentication events
-- `su` session activity
+**Wazuh manager did not start.** The service stopped with a timeout. I first thought the VM was slow and gave it more time, but it still failed. The log showed a lock left from an earlier shutdown. The lock had process number 608, and after the reboot that number belonged to another program, so Wazuh thought it was already running. I moved the lock away and it started.
 
-### 3.4 Event Volume Breakdown
+**Sysmon install failed with error 4201.** It could not enable its event log while the Wazuh agent was running. I stopped the agent, installed Sysmon and started the agent again.
 
-| Source | ~Events/day |
-|--------|-------------|
-| Zeek conn.log | 800 |
-| auditd | 400 |
-| auth.log | 200 |
-| Wazuh agent alerts | 80 |
-| Misc (syslog, cron) | 20 |
-| **Total** | **~1,500** |
+**Encoded PowerShell rule did not fire at first.** Wazuh's built-in rule 92057 matched the event first, so my rule was never checked. I placed my rule under 92057 and it worked.
 
----
+**Only 1 of 6 failed Windows logons was seen.** My first test went through Windows file sharing. I think Windows reused the first failure and did not try again. With a direct logon call all 6 were recorded.
 
-## 4. SIEM Deployment & Configuration
-
-### 4.1 Splunk (Primary SIEM)
-
-- Splunk Free (7.5 GB/day ingest limit) deployed as the primary correlation engine
-- Custom index `soc_lab` with three sourcetypes: `zeek:conn`, `linux:audit`, `linux:auth`
-- Data models: `Authentication`, `Network_Traffic`, `Endpoint`
-- Eight SPL searches scheduled every 5 minutes with `alert.suppress` to prevent duplicate firing
-
-### 4.2 Wazuh (HIDS + Alerting)
-
-- Wazuh manager + Wazuh agent on Endpoint-1
-- Custom decoder for auditd `key=shadow_read` events
-- Active response configured to block IPs after 10 failed SSH attempts (60-second window)
-- Wazuh alerts forwarded to Splunk via syslog
-
-### 4.3 Elastic (Long-Term Retention)
-
-- Elasticsearch 8.x + Kibana deployed for 30-day log retention
-- Filebeat with Zeek and system modules shipping to Elasticsearch
-- Index lifecycle management (ILM): hot → warm → delete at 30 days
-- Kibana dashboards for network traffic overview and authentication heatmaps
-
----
-
-## 5. Detection Engineering
-
-Eight correlation rules were authored to detect credential access and lateral movement tactics. Each rule went through a three-phase development cycle:
-
-```
-Draft (logic) → Unit test (known-good / known-bad log samples) → Atomic Red Team validation
-```
+## 8. Limits
 
-### Rule Design Principles
+- Rule 100105 is not tested, and 100103 is tested only with a sample line.
+- Sysmon is only on Windows 11.
+- The lab is on a flat home network, with no separate network for the vulnerable machine.
+- There is no network sensor, so only host logs are covered.
+- The built-in Sysmon rule for `svchost.exe` fires often during normal use. I have not tuned it yet.
+- Rule 100106 counts all failed logons together, so five users with one typo each could also trigger it.
 
-1. **Specificity over sensitivity** — tuned thresholds to keep false-positive rate < 5%
-2. **Time-window correlation** — aggregate events over 60–300 second windows to detect low-and-slow attacks
-3. **Source diversity** — combine host (auditd) and network (Zeek) evidence where possible for higher-fidelity alerts
-
-### Rule Summary
-
-| # | Name | Technique | Threshold | Severity |
-|---|------|-----------|-----------|----------|
-| 1 | SSH Brute-Force — Multiple Failures | T1110.001 | ≥ 5 failures / 60s from same src IP | High |
-| 2 | SSH Brute-Force — Distributed | T1110.001 | ≥ 3 IPs each with ≥ 3 failures / 300s | Medium |
-| 3 | LSASS Memory Dump via Proc Access | T1003.001 | Any access to `/proc/*/mem` by non-root | Critical |
-| 4 | Linux `/etc/shadow` Unauthorized Read | T1003.008 | Any `openat /etc/shadow` outside root/shadow group | High |
-| 5 | Suspicious SMB Lateral Movement | T1021.002 | SMB conn + successful auth from new src within 5 min | High |
-| 6 | RDP Brute-Force & Lateral Movement | T1021.001 | ≥ 3 RDP auth failures then success / 120s | High |
-| 7 | SSH Brute-Force (SPL) | T1110.001 | Same as #1, Splunk-native | High |
-| 8 | Credential Dumping — LSASS (SPL) | T1003.001 | LSASS access + process dump keyword / 60s | Critical |
-
-Full rule files: [`rules/sigma/`](rules/sigma/) and [`rules/splunk/`](rules/splunk/)
-
----
-
-## 6. Adversary Simulation & Validation
-
-### 6.1 Atomic Red Team Framework
-
-Atomic Red Team (ART) tests were executed on Endpoint-1 from the Kali attacker system. Each test maps directly to a MITRE ATT&CK technique and generates realistic telemetry.
-
-**Prerequisites:**
-```bash
-# On attacker (Kali)
-gem install atomic-red-team
-art-install
-```
-
-### 6.2 Tests Executed
-
-#### T1110.001 — SSH Brute-Force
-```bash
-# Atomic test: T1110.001-1 (SSH password spray)
-invoke-atomictest T1110.001 -TestNumbers 1 \
-  -InputArgs @{ssh_user="victim"; target_host="192.168.100.10"}
-```
-- Generated 50 failed SSH attempts in 30 seconds
-- **Result: Rule #1 fired within 15 seconds of threshold breach**
-
-#### T1003.001 — LSASS Memory Dump
-```bash
-# Atomic test: T1003.001-7 (proc/mem access)
-invoke-atomictest T1003.001 -TestNumbers 7
-```
-- Accessed `/proc/$(pgrep lsass)/mem` (simulated via sleep process on Linux)
-- **Result: Rule #3 fired immediately on auditd event**
-
-#### T1003.008 — /etc/shadow Access
-```bash
-# Manual simulation (ART T1003.008-1)
-invoke-atomictest T1003.008 -TestNumbers 1
-```
-- `cat /etc/shadow` executed as unprivileged user (SUID exploit simulation)
-- **Result: Rule #4 fired within 5 seconds via auditd**
-
-#### T1021.002 — SMB Lateral Movement
-```bash
-# Atomic test: T1021.002-1
-invoke-atomictest T1021.002 -TestNumbers 1 \
-  -InputArgs @{share_path="//192.168.100.10/share"}
-```
-- SMB tree connect from Kali to victim share
-- **Result: Rule #5 fired on Zeek conn.log + auth combination**
-
-#### T1021.001 — RDP Brute-Force
-```bash
-# Atomic test: T1021.001-1 (xfreerdp password spray)
-invoke-atomictest T1021.001 -TestNumbers 1 \
-  -InputArgs @{target_host="192.168.100.10"}
-```
-- 5 failed RDP attempts then successful connection
-- **Result: Rule #6 fired on third failure, re-alerted on success**
-
-### 6.3 Validation Results Summary
-
-| Technique | ART Test | Events Generated | Rule Fired | Time-to-Detect |
-|-----------|----------|-----------------|------------|----------------|
-| T1110.001 | T1110.001-1 | 50 SSH failures | Rule #1, #7 | 15s |
-| T1003.001 | T1003.001-7 | 1 proc/mem access | Rule #3, #8 | < 5s |
-| T1003.008 | T1003.008-1 | 1 shadow read | Rule #4 | < 5s |
-| T1021.002 | T1021.002-1 | 3 SMB events | Rule #5 | 22s |
-| T1021.001 | T1021.001-1 | 8 RDP auth events | Rule #6 | 30s |
-
-**Detection coverage: 5/5 techniques (100%)**
-
----
-
-## 7. Triage Workflows & IOC Pivots
-
-Detailed analyst triage steps are documented in [`docs/triage_playbooks.md`](docs/triage_playbooks.md).
-
-### High-Level Triage Flow
-
-```
-Alert fires
-    │
-    ├─► 1. Confirm alert is not a known FP (check FP tuning notes)
-    │
-    ├─► 2. Identify source IP / host / user
-    │       • Is the IP in known_good_hosts.csv?
-    │       • Has this user been active recently?
-    │
-    ├─► 3. IOC Pivot
-    │       • Zeek: other connections from same src IP in last 24h
-    │       • auditd: other suspicious syscalls from same PID/UID
-    │       • auth.log: successful logins after failures?
-    │
-    ├─► 4. Assess impact
-    │       • Any successful authentication following brute-force?
-    │       • Was a new process spawned after credential access?
-    │
-    └─► 5. Escalate or close
-            • Escalate: confirmed TTP, evidence of success
-            • Close with note: FP, scanner, internal pen-test
-```
-
----
-
-## 8. Findings & Results
-
-| Metric | Value |
-|--------|-------|
-| Detection rules authored | 8 |
-| ATT&CK sub-techniques covered | 5 |
-| Atomic Red Team tests executed | 5 |
-| Detection coverage | **100%** |
-| Average time-to-detect | **15.4 seconds** |
-| False positives observed (baseline week) | 3 (all tuned out) |
-| Mean time from alert to triage completion | ~8 minutes |
-
-**False positives resolved:**
-- Rule #1 triggered on legitimate internal SSH key rotation script → added source IP to allowlist
-- Rule #4 triggered on daily backup script reading `/etc/shadow` → added process name exclusion
-- Rule #5 triggered on Samba health-check cron → excluded known service account
-
----
-
-## 9. Lessons Learned
-
-1. **Zeek + auditd together > either alone.** Network logs miss host-only activity; host logs miss network context. Combining both for credential-dumping rules produced zero false negatives during testing.
-
-2. **Threshold tuning is iterative.** The initial SSH brute-force threshold of ≥ 3 failures fired on normal SSH key negotiation retries. Raising to ≥ 5 within 60 seconds eliminated FPs while keeping detection rate at 100%.
-
-3. **Atomic Red Team reveals logging gaps.** The T1021.001 (RDP) test initially produced no alerts because RDP traffic wasn't being parsed by Zeek. This surfaced a Zeek protocol detection gap that was resolved by enabling the `rdp` Zeek package.
-
-4. **Wazuh active response is a double-edged sword.** Auto-blocking IPs after 10 failures is effective for brute-force mitigation but risks blocking legitimate users if thresholds are misconfigured. Documenting the block criteria in the false-positive tuning notes prevented analyst confusion.
-
-5. **SIEM correlation is a discipline, not a feature.** Writing SPL queries is the easy part; structuring data models, normalising field names across sourcetypes, and managing alert suppression windows consumed the majority of the engineering effort.
+## 9. Next steps
+
+1. Tune the `svchost.exe` alerts.
+2. Put the vulnerable machine on its own network.
+3. Add Sysmon to Windows 10.
+4. Test the crontab rule with a real change on LLNSEC.

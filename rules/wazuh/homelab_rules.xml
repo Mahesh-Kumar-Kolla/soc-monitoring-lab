@@ -1,0 +1,71 @@
+<!-- Custom detection rules, Mahesh's homelab. IDs 100100-100107. -->
+<group name="homelab,">
+
+  <!-- 1. SSH brute force: 5 bad-user logins from one IP in 60 seconds -->
+  <rule id="100100" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>5710</if_matched_sid>
+    <same_srcip />
+    <description>Homelab: SSH brute force, 5 or more failed logins from $(srcip) in 60 seconds</description>
+    <mitre><id>T1110.001</id></mitre>
+  </rule>
+
+  <!-- 2. Someone used sudo to read the Linux password hash file -->
+  <rule id="100101" level="12">
+    <if_sid>5402,5403</if_sid>
+    <match>/etc/shadow</match>
+    <description>Homelab: /etc/shadow opened with sudo (possible credential dumping)</description>
+    <mitre><id>T1003.008</id></mitre>
+  </rule>
+
+  <!-- 3. A user was added to the sudo group -->
+  <rule id="100102" level="10">
+    <program_name>^usermod|^gpasswd</program_name>
+    <match>to group 'sudo'</match>
+    <description>Homelab: user added to the sudo group</description>
+    <mitre><id>T1098</id></mitre>
+  </rule>
+
+  <!-- 4. Root's scheduled jobs were changed -->
+  <rule id="100103" level="9">
+    <if_sid>2832</if_sid>
+    <match>(root) REPLACE (root)</match>
+    <description>Homelab: root crontab changed (possible persistence)</description>
+    <mitre><id>T1053.003</id></mitre>
+  </rule>
+
+  <!-- 5. PowerShell started with an encoded command (needs Sysmon) -->
+  <rule id="100104" level="12">
+    <if_sid>61603,92057</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh)\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\s-e(c|nc|nco|ncod|ncode|ncoded|ncodedc\w*)?\s+["']?[A-Za-z0-9+/=]{16,}</field>
+    <description>Homelab: PowerShell run with an encoded command on $(win.system.computer)</description>
+    <mitre><id>T1059.001</id></mitre>
+  </rule>
+
+  <!-- 6. A process opened LSASS memory with rights used by password dumpers (needs Sysmon) -->
+  <rule id="100105" level="13">
+    <if_group>sysmon_event_10</if_group>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)\\lsass\.exe$</field>
+    <field name="win.eventdata.grantedAccess" type="pcre2">(?i)^0x(1010|1410|1438|143a|1fffff)$</field>
+    <field name="win.eventdata.sourceImage" type="pcre2" negate="yes">(?i)\\(MsMpEng|csrss|wininit|services|svchost)\.exe$</field>
+    <description>Homelab: LSASS memory opened by $(win.eventdata.sourceImage)</description>
+    <mitre><id>T1003.001</id></mitre>
+  </rule>
+
+  <!-- 7. Windows password guessing: 5 failed logons in 2 minutes -->
+  <rule id="100106" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>60122</if_matched_sid>
+    <description>Homelab: 5 or more failed Windows logons in 2 minutes</description>
+    <mitre><id>T1110.001</id></mitre>
+  </rule>
+
+  <!-- 8. PowerShell downloading a file (needs Sysmon) -->
+  <rule id="100107" level="10">
+    <if_group>sysmon_event1</if_group>
+    <field name="win.eventdata.image" type="pcre2">(?i)\\(powershell|pwsh)\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(downloadstring|downloadfile|invoke-webrequest|\biwr\b|start-bitstransfer)</field>
+    <description>Homelab: PowerShell download command on $(win.system.computer)</description>
+    <mitre><id>T1105</id></mitre>
+  </rule>
+
+</group>

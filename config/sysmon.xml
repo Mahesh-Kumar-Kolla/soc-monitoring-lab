@@ -1,0 +1,8 @@
+<Sysmon schemaversion="4.50">
+  <HashAlgorithms>sha256</HashAlgorithms>
+  <EventFiltering>
+    <RuleGroup name="" groupRelation="or"><ProcessCreate onmatch="exclude" /></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><NetworkConnect onmatch="include"><Image condition="end with">powershell.exe</Image></NetworkConnect></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><ProcessAccess onmatch="include"><TargetImage condition="end with">lsass.exe</TargetImage></ProcessAccess></RuleGroup>
+  </EventFiltering>
+</Sysmon>

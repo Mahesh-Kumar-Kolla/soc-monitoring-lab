@@ -1,0 +1,22 @@
+title: User Added to Sudo Group
+id: b1da0c5c-eb42-4815-8857-7ea09792e7ea
+status: test
+description: Detects an account being given admin rights through the sudo group. Wazuh rule 100102.
+references:
+    - https://attack.mitre.org/techniques/T1098/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1098
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords:
+        - "to group 'sudo'"
+    condition: keywords
+falsepositives:
+    - Planned admin account changes
+level: medium

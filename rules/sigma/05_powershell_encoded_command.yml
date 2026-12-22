@@ -1,0 +1,24 @@
+title: PowerShell Encoded Command
+id: 7d43c1e6-9510-440f-9c08-59ae2ae74d77
+status: test
+description: Detects PowerShell started with a Base64 command, often used to hide what it does. Wazuh rule 100104.
+references:
+    - https://attack.mitre.org/techniques/T1059/001/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.execution
+    - attack.t1059.001
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        Image|endswith:
+            - '\powershell.exe'
+            - '\pwsh.exe'
+        CommandLine|re: '(?i)\s-e(c|nc|nco|ncod|ncode|ncoded|ncodedc\w*)?\s+["'']?[A-Za-z0-9+/=]{16,}'
+    condition: selection
+falsepositives:
+    - Management tools that send encoded commands
+level: high

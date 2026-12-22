@@ -1,0 +1,25 @@
+title: Shadow File Read with Sudo
+id: 85cb0887-3fd2-40a9-a681-aa97c43f32f8
+status: test
+description: Detects sudo being used to open the Linux password hash file. Wazuh rule 100101.
+references:
+    - https://attack.mitre.org/techniques/T1003/008/
+author: Mahesh Kumar Kolla
+date: 2026-12-22
+tags:
+    - attack.credential-access
+    - attack.t1003.008
+logsource:
+    product: linux
+    service: sudo
+detection:
+    keywords:
+        '|all':
+            - 'USER=root'
+            - 'COMMAND='
+            - '/etc/shadow'
+    condition: keywords
+falsepositives:
+    - Administrator checking accounts
+    - Backup scripts
+level: high
